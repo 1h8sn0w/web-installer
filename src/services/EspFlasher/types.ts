@@ -1,3 +1,5 @@
+import { CustomFirmware, FirmwareFile } from "../FirmwareManager";
+
 export type EspFlasherConnectionStatus =
   | "idle"
   | "selecting"
@@ -26,4 +28,9 @@ export interface SvitloPulseConfig {
   ssid: string;
   password: string;
   key: string;
+  uptimeKey: string;
 }
+
+export type FirmwareSource =
+  | { type: "release"; release: string; file: FirmwareFile }
+  | { type: "custom"; firmware: CustomFirmware };

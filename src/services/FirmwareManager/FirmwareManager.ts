@@ -83,6 +83,10 @@ class FirmwareManager {
   };
 
   isChipSupported = (chipId: string) => {
+    // The manifest is empty when the releases storage is unreachable. The user still can flash their own file.
+    if (!this.manifest.supportedChips) {
+      return true;
+    }
     return this.manifest.supportedChips[chipId] !== undefined;
   };
 

@@ -8,6 +8,7 @@ import {
 } from "@mui/material";
 import {
   Key,
+  MonitorHeart,
   SignalWifi3BarLock,
   Visibility,
   VisibilityOff,
@@ -23,7 +24,19 @@ type FormData = {
   ssid: string;
   password: string;
   key: string;
+  uptimeKey: string;
 };
+
+// Uptime Kuma shows the whole push URL, so accept both the URL and the bare key
+const parseUptimeKey = (value: string) => {
+  const trimmed = value.trim();
+  return trimmed.match(/\/api\/push\/([^/?#]+)/)?.[1] ?? trimmed;
+};
+
+const normalize = (values: FormData): FormData => ({
+  ...values,
+  uptimeKey: parseUptimeKey(values.uptimeKey),
+});
 
 type WifiConfigStepProps = {
   setIsBackActive: (active: boolean) => void;
@@ -39,6 +52,7 @@ function WiFiConfigStep({
 
   const [showPassword, setShowPassword] = React.useState(false);
   const [showKey, setShowKey] = React.useState(false);
+  const [showUptimeKey, setShowUptimeKey] = React.useState(false);
   
   useEffect(() => {
     setIsBackActive(true);
@@ -65,12 +79,13 @@ function WiFiConfigStep({
         </Box>
         <Typography sx={{ mt: 2, mb: 1, width: "60%" }}>
           Введіть у форму нижче назву мережі та пароль для підключення до WiFi,
-          а також ключ для сервісу Світлобот. Уведені дані будуть передані на
-          ваш пристрій і нікуди більше.
+          а також ключ для сервісу Світлобот. За бажанням додайте ключ
+          push-монітора Uptime Kuma. Уведені дані будуть передані на ваш
+          пристрій і нікуди більше.
         </Typography>
         <Box sx={{ width: "60%" }}>
           <Formik
-            initialValues={{ ssid: "", password: "", key: "" }}
+            initialValues={{ ssid: "", password: "", key: "", uptimeKey: "" }}
             validate={(values) => {
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
               const errors = {} as any;
@@ -83,18 +98,27 @@ function WiFiConfigStep({
               if (!values.key) {
                 errors.key = "Обов'язкове поле";
               }
+              if (!/^[\w-]{0,64}$/.test(parseUptimeKey(values.uptimeKey))) {
+                errors.uptimeKey =
+                  "Вставте ключ монітора або повну push-адресу з Uptime Kuma";
+              }
 
-              if (errors.ssid || errors.password || errors.key) {
+              if (
+                errors.ssid ||
+                errors.password ||
+                errors.key ||
+                errors.uptimeKey
+              ) {
                 setIsNextActive(false);
               } else {
                 setIsNextActive(true);
-                onFormSubmit(values);
+                onFormSubmit(normalize(values));
               }
 
               return errors;
             }}
             onSubmit={(values, { setSubmitting }) => {
-              onFormSubmit(values);
+              onFormSubmit(normalize(values));
               setSubmitting(false);
               stepsController.goNext();
             }}
@@ -194,6 +218,38 @@ function WiFiConfigStep({
                       ),
                       name: "key",
                       value: values.key,
+                      onChange: handleChange,
+                      onBlur: handleBlur,
+                    }}
+                  />
+                  <TextField
+                    label="Ключ Uptime Kuma (необов'язково)"
+                    variant="outlined"
+                    type={showUptimeKey ? "text" : "password"}
+                    fullWidth
+                    error={!!errors.uptimeKey}
+                    helperText={
+                      errors.uptimeKey ||
+                      "Можна вставити push-адресу цілком, ключ візьмемо з неї"
+                    }
+                    InputProps={{
+                      startAdornment: (
+                        <InputAdornment position="start">
+                          <MonitorHeart />
+                        </InputAdornment>
+                      ),
+                      endAdornment: (
+                        <InputAdornment position="end">
+                          <IconButton
+                            onClick={() => setShowUptimeKey(!showUptimeKey)}
+                            edge="end"
+                          >
+                            {showUptimeKey ? <VisibilityOff /> : <Visibility />}
+                          </IconButton>
+                        </InputAdornment>
+                      ),
+                      name: "uptimeKey",
+                      value: values.uptimeKey,
                       onChange: handleChange,
                       onBlur: handleBlur,
                     }}

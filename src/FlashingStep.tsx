@@ -1,4 +1,5 @@
 import {
+  Alert,
   Box,
   Button,
   Typography,
@@ -6,6 +7,8 @@ import {
   InputLabel,
   Select,
   MenuItem,
+  ToggleButton,
+  ToggleButtonGroup,
 } from "@mui/material";
 import {
   CheckCircleOutline,
@@ -16,9 +19,14 @@ import CircularProgressTextSection from "./components/CircularProgressTextSectio
 import IconTextSection from "./components/IconTextSection";
 import IconTextButtonSection from "./components/IconTextButtonSection";
 import { observer } from "mobx-react-lite";
-import { firmwareManager } from "./services/FirmwareManager";
+import {
+  CustomFirmware,
+  CustomFirmwareError,
+  firmwareManager,
+  parseCustomFirmware,
+} from "./services/FirmwareManager";
 import { espFlasher, EspFlasherFlashingStatus } from "./services/EspFlasher";
-import { useEffect, useState } from "react";
+import { ChangeEvent, useEffect, useState } from "react";
 import { stepsController } from "./services/StepsController";
 
 const FlashingStep = observer(
@@ -36,8 +44,31 @@ const FlashingStep = observer(
     const firmwareFileSha256 = board?.files[0]?.sha256 ?? "";
     // const firmwareFileURL =
     //   chipId && board ? getFirmwareFileURL(chipId, board.boardId) : "";
-    const { flashingProgress, flashingStatus, flash } = espFlasher;
+    const { flashingProgress, flashingStatus, flash, config } = espFlasher;
     const [firmwareFileURL, setFirmwareFileURL] = useState<string>("");
+    const [sourceType, setSourceType] = useState<"release" | "custom">("release");
+    const [customFirmware, setCustomFirmware] = useState<CustomFirmware | null>(null);
+    const [customFirmwareError, setCustomFirmwareError] = useState<string>("");
+    // No suitable release (e.g. the releases storage is unreachable), the own file is the only option
+    const isCustom = sourceType === "custom" || !board;
+
+    const onFileSelected = async (event: ChangeEvent<HTMLInputElement>) => {
+      const file = event.target.files?.[0];
+      event.target.value = ""; // lets the user pick the same file again after a rebuild
+      if (!file || !chipId) {
+        return;
+      }
+      setCustomFirmware(null);
+      setCustomFirmwareError("");
+      try {
+        setCustomFirmware(await parseCustomFirmware(file, chipId));
+      } catch (e) {
+        console.error(e);
+        setCustomFirmwareError(
+          e instanceof CustomFirmwareError ? e.message : "Не вдалося прочитати файл."
+        );
+      }
+    };
 
     useEffect(() => {
       if (releases.length > 0 && !selectedRelease) {
@@ -57,7 +88,7 @@ const FlashingStep = observer(
       stepsController.setStepCompleted(flashingStatus === "completed");
     }, [flashingStatus]);
 
-    if (!chipId || !board) {
+    if (!chipId) {
       return (
         <Box
           sx={{
@@ -102,39 +133,92 @@ const FlashingStep = observer(
         >
           {flashingStatus === "idle" && (
             <IconTextSection Icon={UsbOutlined}>
-              <FormControl sx={{ mt: 2, mb: 1, minWidth: 240 }} size="small">
-                <InputLabel id="firmware-release-label">
-                  Версія ПЗ
-                </InputLabel>
-                <Select
-                  labelId="firmware-release-label"
-                  label="Версія ПЗ"
-                  value={selectedRelease}
-                  onChange={async (event) => {
-                    const release = event.target.value as string;
-                    setSelectedRelease(release);
-                    await setActiveRelease(release);
-                    if (chipId && board) {
-                      setFirmwareFileURL(getFirmwareFileURL(release, chipId, board.boardId));
-                    }
-                  }}
-                >
-                  {[...releases].reverse().map((release) => (
-                    <MenuItem key={release} value={release}>
-                      {release}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-              <Typography>
-                Файл:{" "}
-                <a target="_blank" href={firmwareFileURL}>
-                  {firmwareFile}
-                </a>
-              </Typography>
-              <Typography sx={{ mt: 2, mb: 1, fontSize: 12 }}>
-                SHA256: {firmwareFileSha256}
-              </Typography>
+              <ToggleButtonGroup
+                exclusive
+                size="small"
+                color="primary"
+                sx={{ mt: 2, mb: 1 }}
+                value={isCustom ? "custom" : "release"}
+                onChange={(_, value) => value && setSourceType(value)}
+              >
+                <ToggleButton value="release" disabled={!board}>
+                  Офіційний реліз
+                </ToggleButton>
+                <ToggleButton value="custom">Свій файл</ToggleButton>
+              </ToggleButtonGroup>
+              {isCustom ? (
+                <>
+                  <Button component="label" variant="outlined" sx={{ mt: 1, mb: 1 }}>
+                    {customFirmware ? "Обрати інший файл" : "Обрати файл .bin"}
+                    <input type="file" accept=".bin" hidden onChange={onFileSelected} />
+                  </Button>
+                  {customFirmwareError && (
+                    <Alert severity="error" sx={{ mt: 1 }}>
+                      {customFirmwareError}
+                    </Alert>
+                  )}
+                  {customFirmware && (
+                    <>
+                      <Typography>Файл: {customFirmware.fileName}</Typography>
+                      <Typography>
+                        {[customFirmware.projectName, customFirmware.version]
+                          .filter(Boolean)
+                          .join(" ") || "Версія невідома"}
+                        , {chipId}
+                      </Typography>
+                      <Typography
+                        sx={{ mt: 2, mb: 1, fontSize: 12, wordBreak: "break-all" }}
+                      >
+                        SHA256: {customFirmware.sha256}
+                      </Typography>
+                    </>
+                  )}
+                </>
+              ) : (
+                <>
+                  <FormControl sx={{ mt: 2, mb: 1, minWidth: 240 }} size="small">
+                    <InputLabel id="firmware-release-label">
+                      Версія ПЗ
+                    </InputLabel>
+                    <Select
+                      labelId="firmware-release-label"
+                      label="Версія ПЗ"
+                      value={selectedRelease}
+                      onChange={async (event) => {
+                        const release = event.target.value as string;
+                        setSelectedRelease(release);
+                        await setActiveRelease(release);
+                        if (chipId && board) {
+                          setFirmwareFileURL(getFirmwareFileURL(release, chipId, board.boardId));
+                        }
+                      }}
+                    >
+                      {[...releases].reverse().map((release) => (
+                        <MenuItem key={release} value={release}>
+                          {release}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                  <Typography>
+                    Файл:{" "}
+                    <a target="_blank" href={firmwareFileURL}>
+                      {firmwareFile}
+                    </a>
+                  </Typography>
+                  <Typography sx={{ mt: 2, mb: 1, fontSize: 12 }}>
+                    SHA256: {firmwareFileSha256}
+                  </Typography>
+                </>
+              )}
+              {config?.uptimeKey &&
+                (!isCustom || (customFirmware && !customFirmware.supportsUptime)) && (
+                  <Alert severity="warning" sx={{ mt: 1 }}>
+                    Ви вказали ключ Uptime Kuma, але{" "}
+                    {isCustom ? "ця прошивка" : "офіційна прошивка"} його не
+                    використовує. Пінг ітиме лише на Світлобот.
+                  </Alert>
+                )}
               <Typography sx={{ mt: 2, mb: 1 }}>
                 Для завантаження програмного забезпечення та налаштувань на
                 пристрій Svitlo Pulse натисніть кнопку "Розпочати". Не
@@ -144,9 +228,19 @@ const FlashingStep = observer(
                 variant="outlined"
                 sx={{ mt: 2, mb: 2 }}
                 onClick={() => {
-                  flash(selectedRelease, board.files[0]);
+                  if (isCustom) {
+                    if (customFirmware) {
+                      flash({ type: "custom", firmware: customFirmware });
+                    }
+                  } else {
+                    flash({
+                      type: "release",
+                      release: selectedRelease,
+                      file: board.files[0],
+                    });
+                  }
                 }}
-                disabled={!selectedRelease}
+                disabled={isCustom ? !customFirmware : !selectedRelease}
                 autoFocus
               >
                 Розпочати
