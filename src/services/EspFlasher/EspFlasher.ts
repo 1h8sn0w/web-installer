@@ -3,11 +3,12 @@ import {
   ChipInfo,
   EspFlasherConnectionStatus,
   EspFlasherFlashingStatus,
+  FirmwareSource,
   SvitloPulseConfig,
 } from "./types";
 import { serial, SerialPort } from "web-serial-polyfill";
 import { ESPLoader, FlashOptions, LoaderOptions, Transport } from "esptool-js";
-import { FirmwareFile, firmwareManager } from "../FirmwareManager";
+import { firmwareManager, NVS_OFFSET } from "../FirmwareManager";
 import { loadPyodide, PyodideInterface } from "pyodide";
 
 // @ts-expect-error Navigator should have Web Serial support
@@ -126,14 +127,19 @@ class EspFlasher {
 
   _generateNvsPartition = (config: SvitloPulseConfig) => {
     return Uint8Array.from(
-      this.nvsGenModule.create_nvs_bin(config.ssid, config.password, config.key)
+      this.nvsGenModule.create_nvs_bin(
+        config.ssid,
+        config.password,
+        config.key,
+        config.uptimeKey
+      )
     ).reduce(
       (str, byte) => str + String.fromCharCode(byte),
       ""
     );
   }
 
-  flash = async (release: string, firmwareFile: FirmwareFile) => {
+  flash = async (source: FirmwareSource) => {
     runInAction(() => {
       this.flashingStatus = "preparing";
     });
@@ -142,7 +148,10 @@ class EspFlasher {
     try {
       await this._loadPyodide();
       nvsPartitionBlob = this._generateNvsPartition(this.config!);
-      firmwareBlob = await firmwareManager.downloadFirmwareFile(release, firmwareFile.name);
+      firmwareBlob =
+        source.type === "custom"
+          ? source.firmware.data
+          : await firmwareManager.downloadFirmwareFile(source.release, source.file.name);
     } catch (e) {
       console.error(e);
       runInAction(() => {
@@ -154,7 +163,7 @@ class EspFlasher {
     const flashOptions: FlashOptions = {
       fileArray: [
         {data: firmwareBlob, address: 0x0},
-        {data: nvsPartitionBlob, address: 0x9000},
+        {data: nvsPartitionBlob, address: NVS_OFFSET},
       ],
       flashSize: this.chipInfo!.flashSize,
       flashMode: "dio", // this should be taken from the board config

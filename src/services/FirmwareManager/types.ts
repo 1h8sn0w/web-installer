@@ -21,3 +21,12 @@ export type Manifest = {
   supportedChips: Record<string, ChipEntry>;
 }
 export type BytesString = string;
+
+export interface CustomFirmware {
+  fileName: string;
+  data: BytesString;
+  version: string;
+  projectName: string;
+  sha256: string;
+  supportsUptime: boolean;
+}
